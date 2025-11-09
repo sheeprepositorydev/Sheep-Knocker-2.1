@@ -1,0 +1,783 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8" />
+<meta name="viewport" content="width=device-width,initial-scale=1" />
+<title>Sheep Knock — Optimized</title>
+<style>
+  :root{
+    --ui-bg: rgba(6,8,10,0.52);
+    --ui-fg: #fff;
+    --accent: #ffd966;
+    --muted: rgba(255,255,255,0.78);
+  }
+  html,body{height:100%;margin:0;background:#6fb04a; font-family: Inter, Roboto, Arial, sans-serif; user-select:none;}
+  #gameWrap{position:relative;height:100vh;display:flex;overflow:hidden;}
+  canvas{display:block;background:transparent;width:100%;height:100%;cursor:none;}
+  #hudLeft{position:absolute;left:12px;top:12px;padding:10px;border-radius:10px;background:var(--ui-bg);color:var(--ui-fg);backdrop-filter:blur(4px);box-shadow:0 6px 18px rgba(0,0,0,0.35);z-index:30;max-width:220px;}
+  #hudLeft h1{margin:0 0 8px 0;font-size:16px}
+  .stat{display:flex;justify-content:space-between;align-items:center;margin:6px 0;font-size:13px}
+  .btn{display:inline-block;background:#222;color:var(--ui-fg);padding:6px 10px;border-radius:6px;margin:4px 0;border:1px solid rgba(255,255,255,0.06);cursor:pointer}
+  .btn.small{padding:4px 8px;font-size:12px}
+  #hudRight{position:absolute;right:12px;top:12px;padding:10px;border-radius:10px;background:rgba(8,10,12,0.46);color:var(--ui-fg);backdrop-filter:blur(4px);box-shadow:0 6px 18px rgba(0,0,0,0.35);z-index:30;max-width:240px;transition: transform 0.22s ease;}
+  #hudRight.collapsed{ transform: translateX(220px); opacity:0.92; }
+  #shopToggle{position:absolute;left:10px;top:10px;background:rgba(255,255,255,0.04);border-radius:8px;padding:6px;cursor:pointer}
+  #headline{position:absolute;left:50%;transform:translateX(-50%);top:8px;background:rgba(255,255,255,0.04);color:var(--muted);padding:6px 12px;border-radius:999px;z-index:35;font-weight:700;font-size:13px;pointer-events:none;display:none}
+  #message{position:absolute;left:50%;transform:translateX(-50%);top:64px;background:rgba(0,0,0,0.6);color:#fff;padding:8px 12px;border-radius:8px;z-index:35;display:none}
+  #cursor{position:absolute;width:26px;height:26px;margin-left:-13px;margin-top:-13px;border-radius:50%;pointer-events:none;border:3px solid rgba(255,255,255,0.9);box-shadow:0 6px 18px rgba(0,0,0,0.35);mix-blend-mode:normal;z-index:40;background:rgba(255,255,255,0.02)}
+  #bottomHint{position:absolute;left:50%;transform:translateX(-50%);bottom:12px;padding:8px 12px;border-radius:8px;background:rgba(0,0,0,0.42);color:#fff;z-index:30;font-size:12px}
+  .small-muted{font-size:12px;opacity:0.9}
+  .powerup{display:flex;align-items:center;gap:8px;padding:6px;border-radius:8px;background:rgba(255,255,255,0.02);margin-bottom:6px}
+  .shop-item{display:flex;justify-content:space-between;align-items:center;padding:8px;border-radius:8px;background:rgba(255,255,255,0.02);margin-bottom:6px}
+  #activeEvents{max-height:220px;overflow:auto;margin-top:8px}
+</style>
+</head>
+<body>
+<div id="gameWrap">
+  <canvas id="game"></canvas>
+
+  <div id="hudLeft" aria-live="polite">
+    <h1>Sheep Knock</h1>
+    <div class="stat"><div>Area</div><div id="areaName">Plains</div></div>
+    <div class="stat"><div>Kills</div><div id="kills">0</div></div>
+    <div class="stat"><div>Coins</div><div id="coins">0</div></div>
+
+    <div style="height:8px"></div>
+
+    <div style="font-weight:700;font-size:13px;margin-bottom:6px">Upgrades</div>
+    <div class="powerup"><div style="flex:1"><div style="font-weight:700">Push</div><div class="small-muted">Stronger shove</div></div><div style="text-align:right"><div id="pushLevel" class="small-muted">Lv 2</div><button class="btn small" id="buyPush">Buy (<span id="pushCost">20</span>)</button></div></div>
+
+    <div class="powerup"><div style="flex:1"><div style="font-weight:700">Speed</div><div class="small-muted">Move faster</div></div><div style="text-align:right"><div id="speedLevel" class="small-muted">Lv 1</div><button class="btn small" id="buySpeed">Buy (<span id="speedCost">30</span>)</button></div></div>
+
+    <div class="powerup"><div style="flex:1"><div style="font-weight:700">Mass</div><div class="small-muted">Heavier pushes</div></div><div style="text-align:right"><div id="massLevel" class="small-muted">Lv 0</div><button class="btn small" id="buyMass">Buy (<span id="massCost">80</span>)</button></div></div>
+
+    <div class="powerup"><div style="flex:1"><div style="font-weight:700">Critical</div><div class="small-muted">Chance for extra shove</div></div><div style="text-align:right"><div id="critLevel" class="small-muted">Lv 0</div><button class="btn small" id="buyCrit">Buy (<span id="critCost">120</span>)</button></div></div>
+
+    <div style="height:8px"></div>
+    <div style="font-size:13px;font-weight:700">Active Events</div>
+    <div id="activeEvents"></div>
+  </div>
+
+  <div id="hudRight">
+    <div style="display:flex;justify-content:space-between;align-items:center;margin-bottom:6px">
+      <div style="font-weight:700">Gear Shop</div>
+      <div id="shopToggle" role="button">☰</div>
+    </div>
+    <div id="shopList" style="max-height:520px;overflow:auto"></div>
+  </div>
+
+  <div id="headline">SHEEP NEWS: ...</div>
+  <div id="message"></div>
+  <div id="bottomHint">WASD / arrows to move • Push sheep into the brown fence to score • Boss every 1000 kills</div>
+  <div id="cursor"></div>
+</div>
+
+<script>
+/* Optimized Sheep Knock - single file
+   Reductions for performance:
+   - MAX_PARTICLES reduced to 400
+   - MAX_SHEEP to 80
+   - MAX_BIRDS to 12
+   - Lower particle spawn rates and smaller fireworks/kill bursts
+   - Simplified arena ground rendering
+   - Milder tornado pull
+   All features (boss, poacher, powerups, day/night, shop, events) retained.
+   PATCH: stronger pushes + robust fence-death detection when player causes it.
+*/
+
+/* ---------- Canvas setup ---------- */
+const canvas = document.getElementById('game');
+const ctx = canvas.getContext('2d', { alpha: false });
+let W = canvas.width = innerWidth;
+let H = canvas.height = innerHeight;
+const DPR = Math.max(1, devicePixelRatio || 1);
+canvas.width = Math.floor(W * DPR);
+canvas.height = Math.floor(H * DPR);
+canvas.style.width = W + 'px';
+canvas.style.height = H + 'px';
+ctx.setTransform(DPR,0,0,DPR,0,0);
+window.addEventListener('resize', () => {
+  W = canvas.width = innerWidth; H = canvas.height = innerHeight;
+  canvas.width = Math.floor(W * DPR); canvas.height = Math.floor(H * DPR);
+  canvas.style.width = W + 'px'; canvas.style.height = H + 'px'; ctx.setTransform(DPR,0,0,DPR,0,0);
+  computeArena();
+});
+
+/* ---------- UI refs ---------- */
+const areaNameEl = document.getElementById('areaName');
+const killsEl = document.getElementById('kills');
+const coinsEl = document.getElementById('coins');
+const pushLevelEl = document.getElementById('pushLevel');
+const speedLevelEl = document.getElementById('speedLevel');
+const massLevelEl = document.getElementById('massLevel');
+const critLevelEl = document.getElementById('critLevel');
+const pushCostEl = document.getElementById('pushCost');
+const speedCostEl = document.getElementById('speedCost');
+const massCostEl = document.getElementById('massCost');
+const critCostEl = document.getElementById('critCost');
+const buyPushBtn = document.getElementById('buyPush');
+const buySpeedBtn = document.getElementById('buySpeed');
+const buyMassBtn = document.getElementById('buyMass');
+const buyCritBtn = document.getElementById('buyCrit');
+const activeEventsEl = document.getElementById('activeEvents');
+const headlineEl = document.getElementById('headline');
+const messageEl = document.getElementById('message');
+const hudRight = document.getElementById('hudRight');
+const shopToggle = document.getElementById('shopToggle');
+const shopList = document.getElementById('shopList');
+const cursorEl = document.getElementById('cursor');
+
+/* ---------- State & caps ---------- */
+let coins = 0;
+let playerKills = 0;
+let totalKills = 0;
+let areaIndex = 0;
+const AREAS = ['Plains','Snowy Plains','Desert'];
+let weather = 'Clear';
+let weatherTimer = 0;
+let nextWeatherChange = 8 + Math.random()*12;
+let lastAreaChangeKills = 0;
+
+/* Upgrades */
+let pushLevel = 2;
+let speedLevel = 1;
+let massLevel = 0;
+let critLevel = 0;
+function pushCostForLevel(l){ return Math.floor(20 * Math.pow(1.9,l-1)); }
+function speedCostForLevel(l){ return Math.floor(30 * Math.pow(2.0,l-1)); }
+function massCostForLevel(l){ return Math.floor(80 * Math.pow(2.0,l-1)); }
+function critCostForLevel(l){ return Math.floor(120 * Math.pow(2.0,l-1)); }
+
+/* Player */
+const player = { id:'player', x:W/2, y:H/2, vx:0, vy:0, r:20, maxSpeed:240, accel:1600, color:'#fff', legPhase:0, shield:false };
+
+/* Arena */
+let arena = { x:120, y:120, w: Math.max(360, W-240), h: Math.max(240, H-240), railW:10 };
+function computeArena(){
+  const margin = Math.min(180, Math.max(60, Math.min(W,H) * 0.12));
+  arena.x = margin; arena.y = margin;
+  arena.w = Math.max(360, W - margin*2);
+  arena.h = Math.max(240, H - margin*2);
+  arena.railW = Math.max(8, Math.round(Math.min(arena.w, arena.h) * 0.012));
+}
+computeArena();
+
+/* Entities + caps */
+let sheepIdCounter = 1;
+let sheepList = [];
+let sheepStash = null;
+let spawnTimer = 0;
+let maxSheep = 18; // initial target
+const MAX_SHEEP = 80;
+const MAX_PARTICLES = 400;
+const MAX_BIRDS = 12;
+
+/* Particles, birds, powerups */
+const particles = [];
+const birds = [];
+const powerups = [];
+const POWERUP_TYPES = [
+  { id:'coinPack', name:'Coin Pack', color:'#ffd966' },
+  { id:'pushBoost', name:'Push Boost', color:'#ffb6c1' },
+  { id:'speedBoost', name:'Speed Boost', color:'#7ad0ff' },
+  { id:'massBoost', name:'Mass Boost', color:'#d6c6ff' },
+  { id:'critBoost', name:'Crit Boost', color:'#ff9f1c' },
+  { id:'oneShotKill', name:'One-Shot Tag', color:'#7bf1a8' },
+  { id:'doubleCoinsPU', name:'Double Coins', color:'#fff1a8' },
+  { id:'magnet', name:'Sheep Magnet', color:'#cfe8ff' },
+  { id:'clearWeather', name:'Clear Weather', color:'#c8ffd7' },
+  { id:'shield', name:'Shield', color:'#ffe6f2' }
+];
+let powerupSpawnTimer = 0;
+
+/* Events, boss, poacher, weather, day/night */
+const activeEvents = [];
+let eventTimer = 0, eventInterval = 8 + Math.random()*10;
+let boss = null;
+let bossCooldown = 0;
+let poacher = null, poacherActive = false;
+let weatherState = { tornado: null, sandstorm: false, blizzard: false };
+let dayTime = 0; const dayCycleSeconds = 180;
+
+/* Sick sheep */
+const SICK_CHANCE = 0.045;
+
+/* Safety clamp for entity velocities to avoid runaway from stronger pushes */
+const MAX_ENTITY_VEL = 1400;
+
+/* Audio (WebAudio) - small helper */
+const AudioCtx = (() => { try { return new (window.AudioContext || window.webkitAudioContext)(); } catch(e){ return null; } })();
+function mkOsc(freq, time=0.12, type='sine', gain=0.07){ if(!AudioCtx) return; const o = AudioCtx.createOscillator(), g = AudioCtx.createGain(); o.type = type; o.frequency.value = freq; g.gain.value = gain; o.connect(g); g.connect(AudioCtx.destination); o.start(); o.stop(AudioCtx.currentTime + time); }
+function playPushSound(intensity=0.5){ if(!AudioCtx) return; mkOsc(220 + Math.random()*40, 0.05, 'sine', 0.02 * intensity); setTimeout(()=> mkOsc(120 + Math.random()*30, 0.08, 'triangle', 0.04 * intensity), 8); }
+function playCoin(){ if(!AudioCtx) return; mkOsc(880,0.05,'triangle',0.04); setTimeout(()=>mkOsc(1320,0.04,'triangle',0.03),50); }
+function playSatisfy(){ if(!AudioCtx) return; mkOsc(180,0.12,'sine',0.1); setTimeout(()=>mkOsc(240,0.12,'sine',0.06),80); }
+function playBaa(){ if(!AudioCtx) return; mkOsc(320 + Math.random()*110,0.10,'sine',0.05); }
+function playGunshot(){ if(!AudioCtx) return; const now = AudioCtx.currentTime; const buffer = AudioCtx.createBuffer(1, AudioCtx.sampleRate*0.08, AudioCtx.sampleRate); const data = buffer.getChannelData(0); for(let i=0;i<data.length;i++){ data[i] = (Math.random()*2-1) * Math.exp(-i/data.length*5); } const src = AudioCtx.createBufferSource(); src.buffer = buffer; const g = AudioCtx.createGain(); g.gain.value = 0.45; src.connect(g); g.connect(AudioCtx.destination); src.start(now); }
+function playThunder(){ if(!AudioCtx) return; const now = AudioCtx.currentTime; const dur = 1.0 + Math.random()*1.2; const buffer = AudioCtx.createBuffer(1, AudioCtx.sampleRate*dur, AudioCtx.sampleRate); const data = buffer.getChannelData(0); for(let j=0;j<data.length;j++){ const t=j/data.length; data[j]=(Math.random()*2-1)*(1-t)*Math.pow(Math.random(),2); } const src = AudioCtx.createBufferSource(); src.buffer = buffer; const gn = AudioCtx.createGain(); gn.gain.value = 0.28; const fil = AudioCtx.createBiquadFilter(); fil.type='lowpass'; fil.frequency.value = 600; src.connect(fil); fil.connect(gn); gn.connect(AudioCtx.destination); src.start(now); }
+function playRamAngry(){ if(!AudioCtx) return; mkOsc(220 + Math.random()*60, 0.32, 'sawtooth', 0.14); setTimeout(()=>playPushSound(1.1), 30); }
+
+/* Input */
+const keys = {}; window.addEventListener('keydown', e => { keys[e.key.toLowerCase()] = true; if(AudioCtx && AudioCtx.state==='suspended') AudioCtx.resume(); });
+window.addEventListener('keyup', e => { keys[e.key.toLowerCase()] = false; });
+let mouse = {x:0,y:0}; window.addEventListener('mousemove', e => { mouse.x = e.clientX; mouse.y = e.clientY; if(cursorEl){ cursorEl.style.left = mouse.x + 'px'; cursorEl.style.top = mouse.y + 'px'; } });
+
+/* Helpers */
+function clamp(v,a,b){ return Math.max(a, Math.min(b, v)); }
+function randRange(a,b){ return a + Math.random()*(b-a); }
+function randChoice(a){ return a[Math.floor(Math.random()*a.length)]; }
+function lerpColor(a,b,t){ try{ function hexToRgb(hex){ const v=parseInt(hex.slice(1),16); return [(v>>16)&255,(v>>8)&255,v&255]; } function rgbToHex(r,g,b){ return '#' + ((1<<24)+(r<<16)+(g<<8)+b).toString(16).slice(1); } const A=hexToRgb(a), B=hexToRgb(b); const R=Math.round(A[0]+(B[0]-A[0])*t); const G=Math.round(A[1]+(B[1]-A[1])*t); const Bc=Math.round(A[2]+(B[2]-A[2])*t); return rgbToHex(R,G,Bc);}catch(e){return a||'#000';} }
+function escapeHtml(s){ return (s+'').replace(/[&<>"'`]/g, c => ({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;','`':'&#96;'}[c])); }
+
+/* Spawn sheep (caps enforced) */
+function spawnSheep(n=1, opts={}){
+  if(sheepList.length >= MAX_SHEEP) return;
+  for(let i=0;i<n;i++){
+    if(sheepList.length >= MAX_SHEEP) break;
+    const padding = 80;
+    const x = randRange(arena.x + padding, arena.x + arena.w - padding);
+    const y = randRange(arena.y + padding, arena.y + arena.h - padding);
+    const r = randRange(14,20);
+    const isSick = Math.random() < SICK_CHANCE;
+    sheepList.push({ id:'s'+(sheepIdCounter++), x,y, vx:randRange(-20,20), vy:randRange(-20,20), r, color: isSick ? '#7fc96a' : (opts.color || '#ffffff'), state:'alive', lastPusher:null, lastPushedAt:0, speed: randRange(12, 80), wanderTarget:null, wobble:Math.random()*1000, legPhase:Math.random()*6.28, sick:isSick, sickTimer:isSick ? 6 + Math.random()*20 : 0 });
+  }
+}
+
+/* Initial population */
+spawnSheep(10);
+
+/* Collision resolution */
+function resolveCollision(a,b){
+  const dx=b.x-a.x, dy=b.y-a.y; let dist = Math.hypot(dx,dy)||0.0001; const overlap=(a.r+b.r)-dist;
+  if(overlap>0){ const nx=dx/dist, ny=dy/dist; b.x+=nx*overlap*0.5; b.y+=ny*overlap*0.5; a.x-=nx*overlap*0.5; a.y-=ny*overlap*0.5; const relVel=(b.vx-a.vx)*nx+(b.vy-a.vy)*ny; if(relVel<0){ const impulse=-relVel*0.9; a.vx-=nx*impulse*0.6; a.vy-=ny*impulse*0.6; b.vx+=nx*impulse*0.4; b.vy+=ny*impulse*0.4; } }
+}
+
+/* Update player */
+function updatePlayer(dt){
+  let dx=0,dy=0;
+  if(keys['w']||keys['arrowup']) dy-=1; if(keys['s']||keys['arrowdown']) dy+=1;
+  if(keys['a']||keys['arrowleft']) dx-=1; if(keys['d']||keys['arrowright']) dx+=1;
+  const len=Math.hypot(dx,dy);
+  if(len>0.1){ dx/=len; dy/=len; const spd=player.maxSpeed*(1+(speedLevel-1)*0.12); player.vx+=dx*player.accel*dt; player.vy+=dy*player.accel*dt; const cur=Math.hypot(player.vx,player.vy); if(cur>spd){ player.vx=player.vx/cur*spd; player.vy=player.vy/cur*spd; } } else { player.vx*=0.97; player.vy*=0.97; if(Math.abs(player.vx)<1) player.vx=0; if(Math.abs(player.vy)<1) player.vy=0; }
+  player.x+=player.vx*dt; player.y+=player.vy*dt;
+  const inset = 6 + player.r;
+  player.x = clamp(player.x, arena.x + inset, arena.x + arena.w - inset);
+  player.y = clamp(player.y, arena.y + inset, arena.y + arena.h - inset);
+  player.legPhase += dt * 10 * (Math.hypot(player.vx,player.vy)/80 + 0.2);
+}
+
+/* Update sheep */
+function updateSheep(s, dt){
+  s.legPhase += dt * 6; s.wobble += dt * 2;
+  if(!s.wanderTarget || Math.hypot(s.wanderTarget.x - s.x, s.wanderTarget.y - s.y) < 20 || Math.random() < 0.008) s.wanderTarget = { x: randRange(arena.x + 60, arena.x + arena.w - 60), y: randRange(arena.y + 60, arena.y + arena.h - 60) };
+  const toPlayerX = player.x - s.x, toPlayerY = player.y - s.y; const distP = Math.hypot(toPlayerX,toPlayerY);
+  let ax=0, ay=0;
+  if(distP < 120){ ax -= toPlayerX/Math.max(1,distP)*240; ay -= toPlayerY/Math.max(1,distP)*240; }
+  else { ax += (s.wanderTarget.x - s.x) * 0.6; ay += (s.wanderTarget.y - s.y) * 0.6; ax += Math.cos(s.wobble + s.r) * 10; ay += Math.sin(s.wobble + s.r) * 10; }
+  s.vx += ax * dt; s.vy += ay * dt;
+  const sp = Math.hypot(s.vx,s.vy)||0.0001; const maxSp = s.speed * (currentAreaSettings().desert ? 0.95 : 1.0);
+  if(sp > maxSp){ s.vx = s.vx/sp*maxSp; s.vy = s.vy/sp*maxSp; }
+  else if(sp < 8) { s.vx += (Math.random()-0.5)*8*dt; s.vy += (Math.random()-0.5)*8*dt; }
+  s.x += s.vx * dt; s.y += s.vy * dt;
+  const inset = 8 + s.r;
+  if(s.x < arena.x + inset){ s.x = arena.x + inset; s.vx = Math.abs(s.vx)*0.5; }
+  if(s.y < arena.y + inset){ s.y = arena.y + inset; s.vy = Math.abs(s.vy)*0.5; }
+  if(s.x > arena.x + arena.w - inset){ s.x = arena.x + arena.w - inset; s.vx = -Math.abs(s.vx)*0.5; }
+  if(s.y > arena.y + arena.h - inset){ s.y = arena.y + arena.h - inset; s.vy = -Math.abs(s.vy)*0.5; }
+}
+
+/* Player pushes sheep (STRONGER) */
+function handlePlayerSheepCollisions(dt){
+  const now = performance.now()/1000;
+  for(const s of sheepList){
+    if(s.state !== 'alive') continue;
+    const dx = s.x - player.x, dy = s.y - player.y;
+    const dist = Math.hypot(dx,dy);
+    if(dist < s.r + player.r){
+      const nx = dx / (dist||1), ny = dy / (dist||1);
+      const overlap = (s.r + player.r) - dist;
+      s.x += nx * overlap * 0.8; player.x -= nx * overlap * 0.2;
+
+      // Stronger push: increased baseline and speed-scaling
+      const playerSpeed = Math.hypot(player.vx, player.vy);
+      const basePush = 1 + (pushLevel - 1) * 1.5 + massLevel * 0.2;
+      // stronger baseline constant (360) and stronger speed factor (0.16)
+      let pushForce = (playerSpeed * 0.16) * basePush + 360 * basePush * 0.6;
+
+      // critical chance increases shove significantly
+      if(Math.random() < Math.min(0.6, critLevel*0.08 + 0.06)){
+        pushForce *= 1.9;
+        playPushSound(0.95);
+      } else {
+        playPushSound(0.7 + Math.random()*0.12);
+      }
+
+      s.vx += nx * pushForce; s.vy += ny * pushForce;
+
+      // clamp to avoid runaway velocities on weaker devices
+      const vmag = Math.hypot(s.vx, s.vy);
+      if(vmag > MAX_ENTITY_VEL){
+        s.vx = (s.vx / vmag) * MAX_ENTITY_VEL;
+        s.vy = (s.vy / vmag) * MAX_ENTITY_VEL;
+      }
+
+      s.lastPusher = 'player'; s.lastPushedAt = now;
+    }
+  }
+}
+
+/* Fence deaths: credit player when pushed recently OR outward velocity indicates shove
+   FIX: use center + radius checks and dot-product outward component so flung sheep register reliably.
+*/
+function checkFenceDeaths(){
+  const now = performance.now()/1000;
+
+  for(let i = sheepList.length - 1; i >= 0; i--){
+    const s = sheepList[i];
+    if(s.state !== 'alive') continue;
+
+    // Determine if sheep center or edges have passed the arena bounds.
+    const leftEdge = s.x - s.r;
+    const rightEdge = s.x + s.r;
+    const topEdge = s.y - s.r;
+    const bottomEdge = s.y + s.r;
+
+    const outLeft = leftEdge < arena.x - 2;
+    const outRight = rightEdge > arena.x + arena.w + 2;
+    const outTop = topEdge < arena.y - 2;
+    const outBottom = bottomEdge > arena.y + arena.h + 2;
+
+    if(!(outLeft || outRight || outTop || outBottom)) continue; // not outside
+
+    // Was it recently pushed by player?
+    const pusherRecent = s.lastPusher === 'player' && (now - (s.lastPushedAt || 0)) <= 4;
+
+    // Compute outward velocity component using dot product with outward normal:
+    // For each side, normal points outward from arena.
+    let outwardComponent = 0;
+    if(outLeft){
+      // normal (-1,0)
+      outwardComponent = -(s.vx || 0);
+    } else if(outRight){
+      // normal (1,0)
+      outwardComponent = (s.vx || 0);
+    } else if(outTop){
+      // normal (0,-1)
+      outwardComponent = -(s.vy || 0);
+    } else if(outBottom){
+      // normal (0,1)
+      outwardComponent = (s.vy || 0);
+    }
+
+    // If outwardComponent is positive it means velocity points outside.
+    // Use a modest threshold so clear shoves are counted but gentle drifts aren't.
+    const outwardThreshold = 48; // lowered to be more permissive so pushes count reliably
+    const flungOutside = outwardComponent > outwardThreshold;
+
+    const playerCause = pusherRecent || flungOutside;
+
+    const wasSick = s.sick;
+
+    // Remove sheep from world
+    sheepList.splice(i, 1);
+    totalKills++;
+
+    if(playerCause && !wasSick){
+      // Award player
+      playerKills++;
+      const baseReward = 6 + Math.floor(pushLevel * 1.6);
+      awardCoinsForKill(baseReward);
+      killsEl.textContent = playerKills;
+      playSatisfy();
+      spawnKillParticles(s.x, s.y);
+      if(playerKills % 1000 === 0 && playerKills !== lastAreaChangeKills){ lastAreaChangeKills = playerKills; spawnBoss(); }
+      if(playerKills % 500 === 0 && playerKills !== lastAreaChangeKills){ lastAreaChangeKills = playerKills; areaIndex = (areaIndex + 1) % AREAS.length; showMessage('Moved to: ' + currentAreaName()); playThunder(); }
+    } else {
+      // Not credited to player (environment, drift, sick death, etc.)
+      playPushSound(0.25);
+    }
+  }
+}
+
+/* Particle helpers (reduced counts) */
+function spawnKillParticles(x,y, color='#fff'){
+  if(particles.length > MAX_PARTICLES) return;
+  for(let i=0;i<12;i++){
+    particles.push({ x,y, vx: Math.cos(i/12*Math.PI*2) * randRange(30,160), vy: Math.sin(i/12*Math.PI*2) * randRange(30,160), r: randRange(2,3.5), life: 0.8 + Math.random()*0.4, color: color || '#fff' });
+    if(particles.length > MAX_PARTICLES) break;
+  }
+}
+function spawnFirework(x,y){
+  if(particles.length > MAX_PARTICLES) return;
+  for(let i=0;i<14;i++){
+    particles.push({ x,y, vx: Math.cos(i/14*Math.PI*2) * randRange(50,220), vy: Math.sin(i/14*Math.PI*2) * randRange(50,220)-40, r:randRange(2,4), life:1.2, color:randChoice(['#ff2e63','#ff9f1c','#ffd966','#7bf1a8','#7ad0ff','white']) });
+    if(particles.length > MAX_PARTICLES) break;
+  }
+}
+
+/* Update particles with cap */
+function updateParticles(dt){
+  for(let i=particles.length-1;i>=0;i--){
+    const p = particles[i];
+    p.x += (p.vx||0) * dt; p.y += (p.vy||0) * dt;
+    if(p.life !== undefined) p.life -= dt; if(p.life !== undefined && p.life <= 0) particles.splice(i,1);
+    else if(p.x < -200 || p.x > W + 200 || p.y > H + 200) particles.splice(i,1);
+  }
+  if(particles.length > MAX_PARTICLES) particles.splice(0, particles.length - MAX_PARTICLES);
+}
+
+/* Weather (reduced spawn rates) */
+function updateWeather(dt){
+  weatherTimer += dt;
+  if(weatherTimer > nextWeatherChange){
+    weatherTimer = 0; nextWeatherChange = 8 + Math.random()*20;
+    const roll = Math.random();
+    if(roll < 0.45) weather='Clear';
+    else if(roll < 0.68) weather='Rain';
+    else if(roll < 0.82) weather='Snow';
+    else if(roll < 0.9) weather='Thunder';
+    else if(roll < 0.94) weather='Sandstorm';
+    else weather='Tornado';
+    weatherState = { tornado:null, sandstorm:false, blizzard:false };
+    if(weather === 'Tornado'){ weatherState.tornado = { x: randRange(arena.x + 60, arena.x + arena.w - 60), y: randRange(arena.y + 60, arena.y + arena.h - 60), strength: 140 + Math.random()*120, life: 6 + Math.random()*8 }; showMessage('TORNADO incoming!', 1800); }
+    else if(weather === 'Sandstorm'){ weatherState.sandstorm = true; showMessage('Sandstorm reduces visibility', 1800); }
+    else if(weather === 'Thunder'){ setTimeout(()=>{ if(Math.random()<0.8) { thunderFlash = 1; playThunder(); setTimeout(()=>thunderFlash=0,260); } }, 200 + Math.random()*600); }
+  }
+  if(weather === 'Rain'){ for(let i=0;i<10*dt;i++){ if(particles.length < MAX_PARTICLES) particles.push({ type:'rain', x: randRange(0,W), y:-10, vx:randRange(-18,18), vy:randRange(260,500), life:2 }); } }
+  if(weather === 'Snow'){ for(let i=0;i<6*dt;i++){ if(particles.length < MAX_PARTICLES) particles.push({ type:'snow', x:randRange(0,W), y:-10, vx:randRange(-20,20), vy:randRange(20,100), life:6, wob:Math.random()*6 }); } }
+  if(weather === 'Sandstorm'){ for(let i=0;i<18*dt;i++){ if(particles.length < MAX_PARTICLES) particles.push({ type:'sand', x: randRange(0,W), y: randRange(0,H), vx: randRange(-30,30), vy: randRange(-6,6), life:2, r:randRange(1,2) }); } }
+}
+
+/* Tornado pull (milder) */
+function applyTornado(dt){
+  if(!weatherState.tornado) return;
+  const t = weatherState.tornado;
+  t.life -= dt;
+  t.x += Math.cos(performance.now()*0.0006) * 10 * dt;
+  t.y += Math.sin(performance.now()*0.0004) * 10 * dt;
+  const radius = 180 + Math.sin(performance.now()*0.003)*30;
+  const pullFactor = t.strength * 0.45;
+  for(const s of sheepList){
+    const dx = t.x - s.x, dy = t.y - s.y; const d = Math.hypot(dx,dy) || 0.0001;
+    if(d < radius){
+      const pull = (1 - (d / radius)) * pullFactor;
+      s.vx += (dx / d) * pull * dt; s.vy += (dy / d) * pull * dt;
+    }
+  }
+  const pdx = t.x - player.x, pdy = t.y - player.y; const pd = Math.hypot(pdx,pdy)||1;
+  if(pd < radius){ const pull = (1 - (pd / radius)) * (t.strength * 0.28); player.vx += (pdx/pd) * pull * dt; player.vy += (pdy/pd) * pull * dt; }
+  if(t.life <= 0) weatherState.tornado = null;
+}
+
+/* Powerups spawn/pickup (small) */
+function spawnPowerup(){
+  if(powerups.length >= 4) return;
+  const puType = randChoice(POWERUP_TYPES);
+  const padding = 80;
+  const x = randRange(arena.x + padding, arena.x + arena.w - padding);
+  const y = randRange(arena.y + padding, arena.y + arena.h - padding);
+  powerups.push({ id: 'pu' + Math.floor(Math.random()*100000), type: puType.id, name:puType.name, color:puType.color, x,y, lifetime: 18 });
+}
+function updatePowerups(dt){
+  powerupSpawnTimer -= dt;
+  if(powerupSpawnTimer <= 0){ powerupSpawnTimer = 10 + Math.random()*14; if(powerups.length < 3) spawnPowerup(); }
+  for(let i=powerups.length-1;i>=0;i--){
+    const pu = powerups[i]; pu.lifetime -= dt;
+    if(pu.lifetime <= 0) powerups.splice(i,1);
+    else {
+      const d = Math.hypot(player.x - pu.x, player.y - pu.y);
+      if(d < 28 + player.r*0.6){ applyPowerup(pu); powerups.splice(i,1); }
+    }
+  }
+}
+function applyPowerup(pu){
+  switch(pu.type){
+    case 'coinPack': coins += 40; playCoin(); showMessage('+40 coins'); break;
+    case 'pushBoost': activeEvents.push({ feature:{type:'pushBoost', name:'Power Push'}, timeLeft:8, meta:{pushBoost:true, amt:1.6} }); showMessage('Push Boost!'); break;
+    case 'speedBoost': activeEvents.push({ feature:{type:'speedBurst', name:'Speed PU'}, timeLeft:8, meta:{speedBonus:1.5} }); player.maxSpeed *= 1.5; showMessage('Speed Boost!'); break;
+    case 'massBoost': activeEvents.push({ feature:{type:'buff', name:'Mass PU'}, timeLeft:10, meta:{mass:1.4} }); showMessage('Mass up!'); break;
+    case 'critBoost': activeEvents.push({ feature:{type:'buff', name:'Crit PU'}, timeLeft:12, meta:{critInc:2} }); showMessage('Crit chance up!'); break;
+    case 'oneShotKill': activeEvents.push({ feature:{type:'oneshot', name:'One-Shot'}, timeLeft:12, meta:{oneshot:true} }); showMessage('One-Shot active'); break;
+    case 'doubleCoinsPU': activeEvents.push({ feature:{type:'doubleCoins', name:'Double Coins PU'}, timeLeft:10, meta:{coinMult:2} }); showMessage('Coins x2!'); break;
+    case 'magnet': activeEvents.push({ feature:{type:'magnet', name:'Magnet'}, timeLeft:10, meta:{magnet:true} }); showMessage('Sheep magnet!'); break;
+    case 'clearWeather': weather = 'Clear'; weatherState = {}; showMessage('Weather cleared'); break;
+    case 'shield': activeEvents.push({ feature:{type:'shield', name:'Shield'}, timeLeft:10, meta:{shield:true} }); player.shield = true; showMessage('Shield!'); break;
+    default: coins += 10; showMessage('+10 coins'); break;
+  }
+  playPushSound(0.8);
+}
+
+/* Events tick (lighter) */
+function eventsTick(dt){
+  for(let i=activeEvents.length-1;i>=0;i--){
+    const ev = activeEvents[i];
+    ev.timeLeft -= dt;
+    if(ev.feature.type === 'magnet' && ev.meta && ev.meta.magnet){
+      for(const s of sheepList){
+        const dx = player.x - s.x, dy = player.y - s.y; const d = Math.hypot(dx,dy)||1;
+        if(d < 180) { s.vx += (dx/d) * 60 * dt; s.vy += (dy/d) * 60 * dt; }
+      }
+    }
+    if(ev.timeLeft <= 0){
+      if(ev.feature.type === 'speedBurst' && ev.meta && ev.meta.speedBonus) player.maxSpeed /= ev.meta.speedBonus;
+      if(ev.feature.type === 'shield' && ev.meta && ev.meta.shield) player.shield = false;
+      activeEvents.splice(i,1);
+    }
+  }
+}
+
+/* Shop (unchanged) */
+const SHOP_ITEMS = [
+  { id:'bag-1', name:'Large Bag', price:300, desc:'Stores extra coins (cosmetic)' },
+  { id:'ram-lure', name:'Ram Lure', price:450, desc:'Higher boss spawn chance (danger!)' },
+  { id:'auto-pickup', name:'Auto Pickup', price:220, desc:'Auto pick powerups' },
+  { id:'coin-mult', name:'Coin Multiplier', price:800, desc:'Permanent +10% coins' },
+  { id:'skin-white', name:'White Skin', price:60, desc:'Cosmetic' },
+  { id:'skin-neo', name:'Neon Skin', price:260, desc:'Cosmetic' }
+];
+const owned = new Set();
+function renderShop(){ shopList.innerHTML = ''; for(const it of SHOP_ITEMS){ const div = document.createElement('div'); div.className='shop-item'; div.innerHTML = `<div style="flex:1"><div style="font-weight:700">${escapeHtml(it.name)}</div><div style="font-size:12px;color:rgba(255,255,255,0.74)">${escapeHtml(it.desc)}</div></div><div style="min-width:92px;text-align:right">${owned.has(it.id) ? '<div style="opacity:0.7">Owned</div>' : `<div style="font-weight:700">${it.price}¢</div><button class="btn small" data-id="${it.id}">Buy</button>`}</div>`; shopList.appendChild(div); } shopList.querySelectorAll('button[data-id]').forEach(b=>{ b.addEventListener('click', ()=>{ const id=b.getAttribute('data-id'); const it=SHOP_ITEMS.find(x=>x.id===id); if(!it) return; if(coins>=it.price){ coins-=it.price; owned.add(it.id); coinsEl.textContent=coins; renderShop(); showMessage(`Purchased ${it.name}`); } else showMessage('Not enough coins'); }); }); }
+renderShop();
+shopToggle.addEventListener('click', ()=>{ hudRight.classList.toggle('collapsed'); });
+
+/* Poacher (unchanged behavior) */
+function spawnPoacher(){
+  if(poacherActive) return; poacherActive = true;
+  const side = randChoice(['left','right','top','bottom']);
+  let x,y;
+  if(side === 'left'){ x = arena.x - 40; y = randRange(arena.y, arena.y + arena.h); }
+  else if(side === 'right'){ x = arena.x + arena.w + 40; y = randRange(arena.y, arena.y + arena.h); }
+  else if(side === 'top'){ y = arena.y - 40; x = randRange(arena.x, arena.x + arena.w); }
+  else { y = arena.y + arena.h + 40; x = randRange(arena.x, arena.x + arena.w); }
+  poacher = { x,y, side, timeLeft: 6 + Math.random()*6, shootInterval: 0.9 + Math.random()*0.9, shootTimer: 0.6 };
+  showMessage('WARNING: Poacher spotted outside the pen!', 2400);
+  showHeadline('BREAKING: Poacher near the pasture — take cover!');
+}
+function updatePoacher(dt){
+  if(!poacher) return;
+  poacher.timeLeft -= dt; poacher.shootTimer -= dt;
+  if(poacher.shootTimer <= 0){
+    poacher.shootTimer = poacher.shootInterval;
+    if(sheepList.length > 0){ const targetIdx = Math.floor(Math.random()*sheepList.length); const target = sheepList[targetIdx]; spawnKillParticles(target.x, target.y, '#ff6666'); playGunshot(); sheepList.splice(targetIdx,1); totalKills++; }
+  }
+  if(poacher.timeLeft <= 0){ poacher=null; poacherActive=false; showMessage('Poacher left the area', 2000); }
+}
+
+/* Birds spawn/update (reduced counts) */
+let birdTimer = 120;
+function maybeSpawnBirds(dt){ birdTimer -= dt; if(birdTimer <= 0){ birdTimer = 120 + Math.random()*60; spawnBirdFlock(); } }
+function spawnBirdFlock(){ if(Math.random()>0.5) return; if(birds.length > MAX_BIRDS) return; const y = randRange(arena.y - 60, arena.y - 20); const dir = Math.random()<0.5 ? 1 : -1; const startX = dir===1 ? -60 : W+60; const count = 4 + Math.floor(Math.random()*6); for(let i=0;i<count && birds.length<MAX_BIRDS;i++) birds.push({ x: startX - dir * i * 12, y: y + Math.sin(i)*6, vx: dir*(70 + Math.random()*60) }); }
+function updateBirds(dt){ for(let i=birds.length-1;i>=0;i--){ const b=birds[i]; b.x+=b.vx*dt; if(b.x < -120 || b.x > W + 120) birds.splice(i,1); } }
+
+/* Boss (ram) - kept behavior but smaller visual load on hit */
+function spawnBoss(){ if(boss) return; bossCooldown=12; sheepStash=sheepList.slice(); sheepList=[]; boss={ id:'ram', x:arena.x+arena.w/2, y:arena.y+arena.h/2, vx:0, vy:0, r: Math.max(64, Math.min(160, Math.min(arena.w, arena.h)*0.16)), hitsLeft:5, state:'idle', chargeTimer:1.6+Math.random()*2.2, warnAt:0, warnDuration:0.9, hitCooldown:0, angryTimer:0 }; showMessage('RAMPAGING RAM HAS ARRIVED!', 3000); playRamAngry(); }
+function updateBoss(dt){
+  if(!boss) return;
+  boss.angryTimer -= dt; if(boss.angryTimer <= 0){ boss.angryTimer = 2 + Math.random()*3; playRamAngry(); }
+  boss.chargeTimer -= dt; boss.hitCooldown = Math.max(0,boss.hitCooldown-dt);
+  if(boss.state==='idle' && boss.chargeTimer<=0){ boss.state='warn'; boss.warnAt=performance.now()/1000; boss.warnDuration=0.8; const dx=player.x-boss.x, dy=player.y-boss.y; const d=Math.hypot(dx,dy)||1; boss.chargeDir={x:dx/d,y:dy/d}; if(AudioCtx) mkOsc(540,0.12,'square',0.12); }
+  else if(boss.state==='warn'){ if((performance.now()/1000)-boss.warnAt >= boss.warnDuration){ boss.state='charge'; const speed=760; boss.vx=boss.chargeDir.x*speed; boss.vy=boss.chargeDir.y*speed; boss.chargeTimer=2.2+Math.random()*2.8; } }
+  else if(boss.state==='charge'){ boss.x+=boss.vx*dt; boss.y+=boss.vy*dt; boss.vx*=0.998; boss.vy*=0.998;
+    const outsideLeft = boss.x-boss.r <= arena.x; const outsideRight = boss.x+boss.r >= arena.x+arena.w; const outsideTop = boss.y-boss.r <= arena.y; const outsideBottom = boss.y+boss.r >= arena.y+arena.h;
+    let fenceHit=false; if(outsideLeft && boss.vx < -60) fenceHit=true; if(outsideRight && boss.vx > 60) fenceHit=true; if(outsideTop && boss.vy < -60) fenceHit=true; if(outsideBottom && boss.vy > 60) fenceHit=true;
+    if(fenceHit && boss.hitCooldown<=0){ boss.hitCooldown=0.8; boss.hitsLeft--; if(AudioCtx) mkOsc(120,0.12,'sawtooth',0.12); spawnFirework(boss.x,boss.y); if(boss.hitsLeft<=0){ defeatBoss(); } else { showMessage('Ram hit the fence! ' + boss.hitsLeft + ' hits left', 1500); boss.state='idle'; boss.vx=boss.vy=0; boss.x=clamp(boss.x, arena.x+boss.r+8, arena.x+arena.w-boss.r-8); boss.y=clamp(boss.y, arena.y+boss.r+8, arena.y+arena.h-boss.r-8); boss.chargeTimer=1.2+Math.random()*2; } }
+    boss.chargeTimer -= dt; if(boss.chargeTimer<=0 && boss.state==='charge'){ boss.state='idle'; boss.vx=boss.vy=0; boss.chargeTimer=1.8+Math.random()*2.6; }
+    const dx=player.x-boss.x, dy=player.y-boss.y; const d=Math.hypot(dx,dy)||1; if(d < boss.r + player.r){ player.vx += (dx/d) * 380; player.vy += (dy/d) * 380; }
+  }
+}
+function defeatBoss(){ if(!boss) return; for(let i=0;i<6;i++) setTimeout(()=>spawnFirework(boss.x + randRange(-30,30), boss.y + randRange(-30,30)), i*140); if(AudioCtx) mkOsc(1000,0.18,'triangle',0.15); showMessage('RAM DEFEATED! Fireworks!', 3000); setTimeout(()=>{ if(sheepStash && sheepStash.length>0){ for(const s of sheepStash){ s.x = randRange(arena.x + 80, arena.x + arena.w - 80); s.y = randRange(arena.y + 80, arena.y + arena.h - 80); } sheepList = sheepList.concat(sheepStash.slice(0, Math.max(5, sheepStash.length))); } else spawnSheep(6); sheepStash = null; }, 800); boss=null; }
+
+/* Lightning strike */
+let thunderFlash = 0;
+function lightningStrike(target){
+  if(!target) return;
+  spawnKillParticles(target.x, target.y, '#aaf'); if(AudioCtx) mkOsc(160,0.06,'sine',0.14); target.vx += randRange(-90,90); target.vy += randRange(-140,-40); target.lastPusher = null;
+}
+
+/* Draw helpers - simplified ground pattern (single subtle band) */
+function drawSheepModel(s){ ctx.save(); ctx.translate(s.x,s.y); const bodyW=s.r*1.1, bodyH=s.r*0.8; ctx.fillStyle=s.color; ctx.beginPath(); ctx.ellipse(0,0,bodyW,bodyH,0,0,Math.PI*2); ctx.fill(); const headX=s.r*0.6, headY=-s.r*0.12; ctx.fillStyle='#eee'; ctx.beginPath(); ctx.ellipse(headX*0.45, headY*0.3, s.r*0.22, s.r*0.28,0,0,Math.PI*2); ctx.fill(); ctx.beginPath(); ctx.ellipse(headX, headY, s.r*0.46, s.r*0.44,0,0,Math.PI*2); ctx.fill(); ctx.fillStyle='#222'; ctx.beginPath(); ctx.ellipse(headX + s.r*0.16, headY - s.r*0.05, s.r*0.08, s.r*0.1,0,0,Math.PI*2); ctx.fill(); const legLen=s.r*0.9, legW=Math.max(2,s.r*0.22), phase=s.legPhase; ctx.fillStyle='#333'; ctx.save(); ctx.translate(-s.r*0.25, bodyH*0.6); ctx.rotate(Math.sin(phase*1.6)*0.25); ctx.fillRect(-legW/2,0,legW,legLen); ctx.restore(); ctx.save(); ctx.translate(s.r*0.15, bodyH*0.6); ctx.rotate(Math.sin(phase*1.6 + 1.6)*0.12); ctx.fillRect(-legW/2,0,legW,legLen); ctx.restore(); ctx.restore(); }
+function drawPlayerModel(){ const s=player; ctx.save(); ctx.translate(s.x,s.y); const bodyW=s.r*1.25, bodyH=s.r*0.9; ctx.fillStyle=s.color; ctx.beginPath(); ctx.ellipse(0,0,bodyW,bodyH,0,0,Math.PI*2); ctx.fill(); const headX=s.r*0.62, headY=-s.r*0.08; ctx.fillStyle='#fff'; ctx.beginPath(); ctx.ellipse(headX*0.46, headY*0.3, s.r*0.24, s.r*0.28,0,0,Math.PI*2); ctx.fill(); ctx.beginPath(); ctx.ellipse(headX, headY, s.r*0.5, s.r*0.44,0,0,Math.PI*2); ctx.fill(); ctx.fillStyle='#111'; ctx.beginPath(); ctx.ellipse(headX + s.r*0.17, headY - s.r*0.04, s.r*0.1, s.r*0.12,0,0,Math.PI*2); ctx.fill(); const legLen=s.r*1.05, legW=Math.max(2,s.r*0.26), phase=s.legPhase; ctx.fillStyle='#222'; ctx.save(); ctx.translate(-s.r*0.3, bodyH*0.6); ctx.rotate(Math.sin(phase*1.8)*0.26); ctx.fillRect(-legW/2,0,legW,legLen); ctx.restore(); ctx.save(); ctx.translate(s.r*0.18, bodyH*0.6); ctx.rotate(Math.sin(phase*1.8 + 1.6)*0.18); ctx.fillRect(-legW/2,0,legW,legLen); ctx.restore(); if(s.shield){ ctx.beginPath(); ctx.strokeStyle='rgba(100,200,255,0.7)'; ctx.lineWidth=3; ctx.arc(0,0, bodyW*1.05, 0, Math.PI*2); ctx.stroke(); } ctx.restore(); }
+
+function drawArenaBox(){ ctx.save(); ctx.lineWidth = Math.max(6, arena.railW); ctx.strokeStyle = '#6b3f21'; ctx.strokeRect(arena.x, arena.y, arena.w, arena.h); ctx.restore(); }
+
+function drawPowerups(){ for(const pu of powerups){ ctx.save(); const gx=pu.x, gy=pu.y; ctx.fillStyle = pu.color; ctx.globalAlpha = 0.95; ctx.beginPath(); ctx.ellipse(gx, gy, 10, 10, 0, 0, Math.PI*2); ctx.fill(); ctx.fillStyle='#111'; ctx.globalAlpha=1; ctx.font='11px sans-serif'; ctx.textAlign='center'; ctx.fillText(pu.name[0], gx, gy+3); ctx.restore(); } }
+
+function drawPoacher(){ if(!poacher) return; ctx.save(); ctx.fillStyle='#222'; ctx.beginPath(); ctx.rect(poacher.x - 6, poacher.y - 10, 12, 18); ctx.fill(); ctx.strokeStyle='#555'; ctx.lineWidth=3; ctx.beginPath(); ctx.moveTo(poacher.x + 8 * (poacher.side === 'left' ? 1 : -1), poacher.y - 2); ctx.lineTo(poacher.x + 30 * (poacher.side === 'left' ? 1 : -1), poacher.y - 8); ctx.stroke(); ctx.restore(); }
+
+function drawBirds(){ ctx.save(); ctx.fillStyle='rgba(0,0,0,0.6)'; for(const b of birds){ ctx.beginPath(); ctx.ellipse(b.x,b.y,6,3,0,0,Math.PI*2); ctx.fill(); ctx.beginPath(); ctx.ellipse(b.x - 8, b.y, 6, 2.6, 0,0,Math.PI*2); ctx.fill(); } ctx.restore(); }
+
+/* Safe draw with try/catch */
+function draw(now){
+  try{
+    const dayFactor = clamp(0.5 + 0.5 * Math.cos((dayTime - 0.5) * Math.PI * 2), 0, 1);
+    const nightTop = '#001027', dayTop = '#8fd7ff';
+    const nightBottom = '#08192b', dayBottom = '#a6e7ff';
+    const skyTop = lerpColor(nightTop, dayTop, dayFactor), skyBottom = lerpColor(nightBottom, dayBottom, dayFactor);
+    const g = ctx.createLinearGradient(0,0,0,H); g.addColorStop(0, skyTop); g.addColorStop(1, skyBottom);
+    ctx.fillStyle = g; ctx.fillRect(0,0,W,H);
+
+    // subtle ground outside arena
+    ctx.fillStyle='rgba(40,50,30,0.06)'; ctx.fillRect(0, H-76, W, 76);
+
+    // grassy ground only inside arena (single rect)
+    const area = currentAreaSettings(); ctx.fillStyle = area.ground; ctx.fillRect(arena.x, arena.y, arena.w, arena.h);
+
+    // arena box
+    drawArenaBox();
+
+    // thunder flash
+    if(thunderFlash > 0){ ctx.fillStyle = 'rgba(255,255,255,' + (0.05 * thunderFlash) + ')'; ctx.fillRect(0,0,W,H); }
+
+    // subtle darkness overlay
+    const darkness = Math.max(0, 0.42 - Math.cos(dayTime * Math.PI * 2) * 0.45);
+    ctx.fillStyle = 'rgba(6,10,20,' + (darkness * 0.16) + ')'; ctx.fillRect(arena.x, arena.y, arena.w, arena.h);
+
+    // shadows
+    for(const s of sheepList){ ctx.beginPath(); ctx.fillStyle='rgba(0,0,0,0.12)'; ctx.ellipse(s.x+5, s.y+7, s.r*0.9, s.r*0.5, 0,0,Math.PI*2); ctx.fill(); }
+    ctx.beginPath(); ctx.fillStyle='rgba(0,0,0,0.18)'; ctx.ellipse(player.x+6, player.y+8, player.r*1.05, player.r*0.6, 0,0,Math.PI*2); ctx.fill();
+
+    // draw sheep
+    for(const s of sheepList) drawSheepModel(s);
+
+    // draw powerups
+    drawPowerups();
+
+    // draw birds and poacher and boss
+    drawBirds(); drawPoacher(); if(boss) drawBoss();
+
+    // draw player
+    drawPlayerModel();
+
+    // draw particles (bounded number)
+    for(const p of particles){
+      if(p.type === 'rain'){ ctx.strokeStyle='rgba(200,220,255,0.55)'; ctx.lineWidth=1.2; ctx.beginPath(); ctx.moveTo(p.x,p.y); ctx.lineTo(p.x - (p.vx||0)*0.02, p.y - (p.vy||0)*0.02); ctx.stroke(); }
+      else if(p.type === 'snow'){ ctx.fillStyle='rgba(255,255,255,0.95)'; ctx.beginPath(); ctx.ellipse(p.x,p.y,2.2,2.2,0,0,Math.PI*2); ctx.fill(); }
+      else { ctx.fillStyle = p.color || '#fff'; ctx.beginPath(); ctx.ellipse(p.x,p.y, p.r||3, p.r||3, 0,0,Math.PI*2); ctx.fill(); }
+    }
+
+    // small UI overlay on right
+    ctx.fillStyle='rgba(0,0,0,0.12)'; ctx.fillRect(W-240, 12, 220, 56);
+    ctx.fillStyle='#fff'; ctx.font='13px sans-serif'; ctx.fillText('Area: ' + currentAreaName(), W-220, 36); ctx.fillText('Weather: ' + weather, W-220, 54);
+  }catch(err){
+    console.error('Draw error', err);
+    ctx.fillStyle = '#222'; ctx.fillRect(0,0,W,H);
+    showMessage('Rendering error — check console', 4000);
+  }
+}
+
+/* Utility: draw boss health/body reused earlier */
+function drawBoss(){
+  if(!boss) return;
+  ctx.beginPath(); ctx.fillStyle='rgba(0,0,0,0.25)'; ctx.ellipse(boss.x+10,boss.y+12,boss.r*1.4,boss.r*0.8,0,0,Math.PI*2); ctx.fill();
+  ctx.save(); ctx.translate(boss.x,boss.y); const bodyW=boss.r*1.35, bodyH=boss.r*1.0; ctx.fillStyle='#ddd'; ctx.beginPath(); ctx.ellipse(0,0,bodyW,bodyH,0,0,Math.PI*2); ctx.fill(); const headX=-boss.r*0.6, headY=-boss.r*0.18; ctx.fillStyle='#ccc'; ctx.beginPath(); ctx.ellipse(headX, headY, boss.r*0.95, boss.r*0.85,0,0,Math.PI*2); ctx.fill(); ctx.strokeStyle='#7a5a3a'; ctx.lineWidth=Math.max(6,boss.r*0.12); ctx.beginPath(); ctx.arc(headX - boss.r*0.2, headY, boss.r*0.7, -0.6, 1.0); ctx.stroke(); ctx.beginPath(); ctx.arc(headX + boss.r*0.2, headY, boss.r*0.7, -2.2, -0.4); ctx.stroke(); ctx.fillStyle='#111'; ctx.beginPath(); ctx.ellipse(headX + boss.r*0.15, headY - boss.r*0.06, boss.r*0.12, boss.r*0.14,0,0,Math.PI*2); ctx.fill(); if(boss.state==='angry'){ ctx.fillStyle='rgba(255,50,50,0.12)'; ctx.beginPath(); ctx.ellipse(0,0,bodyW*1.2,bodyH*1.2,0,0,Math.PI*2); ctx.fill(); } ctx.restore();
+  const bw=220,bh=12; ctx.fillStyle='rgba(0,0,0,0.48)'; ctx.fillRect(W/2 - bw/2 - 2, arena.y - 34, bw+4, bh+6); ctx.fillStyle='#7a2a2a'; ctx.fillRect(W/2 - bw/2, arena.y - 32, bw * (boss.hitsLeft/5), bh); ctx.strokeStyle='#000'; ctx.lineWidth=1; ctx.strokeRect(W/2 - bw/2, arena.y - 32, bw, bh);
+}
+
+/* Events pick/trigger (lighter frequency) */
+function pickRandomFeature(){ const roll=Math.random(); if(roll<0.1) return { type:'doubleCoins', duration:8, param:2, name:'Lucky Burst' }; if(roll<0.26) return { type:'particleBurst', duration:4, param:3, name:'Feather Storm' }; if(roll<0.44) return { type:'spawnVariant', duration:6, param:2, name:'Dwarf Lambs' }; if(roll<0.62) return { type:'speedBurst', duration:7, param:1.35, name:'Sprint Gust' }; return { type:'visualPulse', duration:5, param:1, name:'Color Shift' }; }
+function triggerFeature(f){ showMessage('Event: ' + f.name, 1300); const ev={ feature:f, timeLeft:f.duration, meta:{} }; activeEvents.push(ev); if(f.type==='particleBurst'){ const cx=arena.x+randRange(60,arena.w-60), cy=arena.y+randRange(60,arena.h-60); for(let i=0;i<20 + f.param*4 && particles.length < MAX_PARTICLES;i++) particles.push({ x:cx+randRange(-20,20), y:cy+randRange(-20,20), vx:randRange(-160,160), vy:randRange(-160,160), r:randRange(2,4), life:1.0, color:randChoice(['#fff','#ffd966','#ffb6c1','#cfe8ff']) }); } else if(f.type==='speedBurst'){ ev.meta.speedBonus=f.param; player.maxSpeed *= ev.meta.speedBonus; } else if(f.type==='doubleCoins'){ ev.meta.coinMult = f.param; } else if(f.type==='spawnVariant'){ for(let i=0;i<3 + f.param;i++) spawnSheep(1, { color: randChoice(['#fff','#ffd966','#dfefff','#f2d7d7']) }); } }
+function endFeature(ev){ if(ev.feature.type === 'speedBurst' && ev.meta && ev.meta.speedBonus) player.maxSpeed /= ev.meta.speedBonus; }
+
+/* award coins with multiplier */
+function awardCoinsForKill(base){ let mult=1; for(const ev of activeEvents) if(ev.feature.type==='doubleCoins' && ev.meta && ev.meta.coinMult) mult = Math.max(mult, ev.meta.coinMult); const total = Math.floor(base * mult); coins += total; coinsEl.textContent = coins; playCoin(); }
+
+/* Headline/news & message helpers */
+const NEWS = ['Mayor Sheepuber announces new pasture taxes','Local sheep wins "fluffiest" contest','Barn lights cause mass confusion','Sheepcoin spikes after wool harvest','Sheep protests for more clover','Neon fleeces trending on FleeceTube','Sheep Olympics canceled due to boredom','Mysterious ram sighting near dunes','Sheep detective solves missing straw','Shepherd claims flying lamb'];
+let newsTimer = 0, newsInterval = 10 + Math.random()*20;
+function newsTick(dt){ newsTimer += dt; if(newsTimer > newsInterval){ newsTimer = 0; newsInterval = 10 + Math.random()*30; showHeadline('SHEEP NEWS: ' + randChoice(NEWS) + '!', 3000); } }
+function showHeadline(text, ms=3000){ headlineEl.textContent = text; headlineEl.style.display='block'; headlineEl.style.opacity=1; setTimeout(()=>{ headlineEl.style.opacity=0; }, ms - 200); setTimeout(()=>{ headlineEl.style.display='none'; }, ms); }
+function showMessage(text, ms=2200){ messageEl.textContent = text; messageEl.style.display='block'; messageEl.style.opacity = 1; setTimeout(()=>{ messageEl.style.opacity = 0; }, ms - 200); setTimeout(()=>{ messageEl.style.display='none'; }, ms); }
+
+/* Bird update */
+function updateBirds(dt){ for(let i=birds.length-1;i>=0;i--){ const b=birds[i]; b.x += b.vx*dt; if(b.x < -140 || b.x > W + 140) birds.splice(i,1); } }
+
+/* Baa timer */
+let baaTimer=0;
+function baaTick(dt){ baaTimer -= dt; if(baaTimer <= 0){ baaTimer = 2 + Math.random()*6; if(Math.random() < 0.18) playBaa(); } }
+
+/* Active events UI */
+function renderActiveEventsUI(){ activeEventsEl.innerHTML=''; for(const ev of activeEvents){ const name = ev.feature.name || ev.feature.type; const timeLeft = Math.max(0, Math.round(ev.timeLeft*10)/10); const d = document.createElement('div'); d.style.display='flex'; d.style.justifyContent='space-between'; d.style.padding='6px'; d.style.marginBottom='6px'; d.style.background='rgba(255,255,255,0.02)'; d.style.borderRadius='8px'; d.innerHTML = `<div style="flex:1">${escapeHtml(name)}</div><div style="font-weight:700">${timeLeft}s</div>`; activeEventsEl.appendChild(d); } }
+
+/* Main loop with defensive guards */
+let lastTime = performance.now();
+function loop(now){
+  try{
+    const dt = Math.min(0.05, (now - lastTime) / 1000); lastTime = now;
+    dayTime += dt / dayCycleSeconds; if(dayTime > 1) dayTime -= 1;
+
+    updatePlayer(dt);
+
+    if(boss) updateBoss(dt);
+    else {
+      for(let i=0;i<sheepList.length;i++){
+        const s = sheepList[i];
+        if(s.sick){ s.sickTimer -= dt; if(s.sickTimer <= 0){ spawnKillParticles(s.x, s.y, '#7ff6a2'); sheepList.splice(i,1); i--; continue; } }
+        updateSheep(s, dt);
+      }
+    }
+
+    for(let i=0;i<sheepList.length;i++) for(let j=i+1;j<sheepList.length;j++) resolveCollision(sheepList[i], sheepList[j]);
+
+    handlePlayerSheepCollisions(dt);
+
+    if(!boss) checkFenceDeaths();
+
+    spawnTimer += dt;
+    if(spawnTimer > 1.0){ spawnTimer = 0; const desired = Math.floor(maxSheep + Math.min(playerKills/30, 18)); if(sheepList.length < desired && !boss) spawnSheep(Math.max(0, desired - sheepList.length)); }
+
+    updateParticles(dt);
+
+    updateWeather(dt);
+    if(weatherState.tornado) applyTornado(dt);
+
+    updatePowerups(dt);
+    eventsTick(dt);
+
+    maybeSpawnBirds(dt);
+    updateBirds(dt);
+
+    if(!poacherActive && Math.random() < dt * 0.0006) spawnPoacher();
+    if(poacherActive) updatePoacher(dt);
+
+    baaTick(dt);
+
+    eventTimer += dt; if(eventTimer > eventInterval){ eventTimer = 0; eventInterval = 9 + Math.random()*14; if(Math.random() < 0.18) triggerFeature(pickRandomFeature()); }
+
+    newsTick(dt);
+
+    renderActiveEventsUI();
+
+    draw(now);
+
+    areaNameEl.textContent = currentAreaName();
+    killsEl.textContent = playerKills;
+    coinsEl.textContent = coins;
+    pushLevelEl.textContent = 'Lv ' + pushLevel;
+    speedLevelEl.textContent = 'Lv ' + speedLevel;
+    massLevelEl.textContent = 'Lv ' + massLevel;
+    critLevelEl.textContent = 'Lv ' + critLevel;
+    pushCostEl.textContent = pushCostForLevel(pushLevel+1);
+    speedCostEl.textContent = speedCostForLevel(speedLevel+1);
+    massCostEl.textContent = massCostForLevel(massLevel+1);
+    critCostEl.textContent = critCostForLevel(critLevel+1);
+
+    if(bossCooldown > 0) bossCooldown = Math.max(0, bossCooldown - dt);
+  }catch(err){
+    console.error('Main loop error', err);
+    showMessage('Runtime error — check console', 4000);
+  } finally {
+    requestAnimationFrame(loop);
+  }
+}
+requestAnimationFrame(loop);
+
+/* Utility & resume audio */
+function currentAreaSettings(){ const base = { plains:{bg:'#9ad56a', ground:'#7fc04a', fenceColor:'#6b4b2f'}, snowy:{bg:'#9bc7d8', ground:'#cfe8f5', fenceColor:'#dfe9f5'}, desert:{bg:'#e7c27a', ground:'#e7c27a', fenceColor:'#d19a3f'} }; return areaIndex===1?base.snowy:(areaIndex===2?base.desert:base.plains); }
+function currentAreaName(){ return AREAS[areaIndex]; }
+window.addEventListener('pointerdown', ()=>{ if(AudioCtx && AudioCtx.state === 'suspended') AudioCtx.resume(); });
+
+/* Initial message */
+showMessage('Push strengthened and fence kills now reliably count when pushed by player.', 4200);
+
+</script>
+</body>
+</html>
